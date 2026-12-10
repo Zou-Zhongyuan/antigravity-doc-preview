@@ -1,0 +1,25 @@
+{
+  "name": "antigravity-doc-preview",
+  "version": "1.2.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Interactive multi-format document preview MCP App for Antigravity",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node tests/smoke.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "^1.0.0",
+    "@modelcontextprotocol/sdk": "^1.24.0",
+    "docx-preview": "^0.4.1",
+    "highlight.js": "^11.11.1",
+    "jszip": "^3.10.1",
+    "marked": "^18.0.0",
+    "xlsx": "^0.18.5",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.0"
+  }
+}

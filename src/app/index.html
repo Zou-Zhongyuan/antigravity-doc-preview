@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>文档预览</title>
+  <style>/*__INLINE_CSS__*/</style>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <header class="toolbar" id="toolbar">
+      <div class="toolbar-left">
+        <button id="btn-home" class="btn btn-icon" title="最近文档与目录浏览">☰</button>
+        <div class="doc-badge" id="doc-badge">HOME</div>
+        <div class="doc-title-wrap">
+          <div class="doc-title" id="doc-title">文档预览</div>
+          <div class="doc-meta" id="doc-meta">选择或打开一个本地文档开始预览</div>
+        </div>
+      </div>
+      <div class="toolbar-actions" id="toolbar-actions">
+        <div class="zoom-group hidden" id="zoom-group">
+          <button id="btn-zoom-out" class="btn btn-sm" title="缩小">−</button>
+          <span id="zoom-label" class="zoom-label">100%</span>
+          <button id="btn-zoom-in" class="btn btn-sm" title="放大">+</button>
+          <button id="btn-zoom-fit" class="btn btn-sm" title="适应宽度">适配</button>
+        </div>
+        <button id="btn-toc" class="btn btn-sm hidden" title="显示或隐藏目录">目录</button>
+        <button id="btn-folder-files" class="btn btn-sm hidden" title="显示或隐藏同目录文档列表">同目录</button>
+        <button id="btn-raw" class="btn btn-sm hidden" title="切换预览与源码">源码</button>
+        <button id="btn-checker" class="btn btn-sm hidden" title="切换透明棋盘格背景">棋盘格</button>
+        <button id="btn-reload" class="btn btn-sm hidden" title="从磁盘重新加载">刷新</button>
+        <button id="btn-quicklook" class="btn btn-sm hidden" title="使用 macOS Quick Look 预览">Quick Look</button>
+        <button id="btn-open-default" class="btn btn-sm hidden" title="使用系统默认应用打开">打开</button>
+        <button id="btn-finder" class="btn btn-sm hidden" title="在 Finder 中显示">Finder</button>
+        <button id="btn-attach" class="btn btn-sm btn-primary hidden" title="将文档路径附带到下次对话">附带到对话</button>
+      </div>
+    </header>
+
+    <nav class="doc-tabs hidden" id="doc-tabs" aria-label="已打开与最近文档"></nav>
+    <div class="companion-bar hidden" id="companion-bar" aria-label="同名其他格式切换"></div>
+
+    <div class="subbar hidden" id="subbar"></div>
+
+    <main class="workspace">
+      <aside class="sidebar hidden" id="sidebar"></aside>
+      <section class="viewport" id="viewport">
+        <div class="empty-state">正在连接文档预览服务...</div>
+      </section>
+    </main>
+
+    <div class="toast hidden" id="toast"></div>
+  </div>
+  <script>/*__INLINE_JS__*/</script>
+</body>
+</html>

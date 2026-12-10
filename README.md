@@ -1,0 +1,110 @@
+<div align="center">
+  <img src="assets/logo.svg" alt="antigravity-doc-preview logo" width="96" height="96" />
+  <h1>antigravity-doc-preview</h1>
+  <p><strong>让 Antigravity 在侧边栏直接交互式渲染 Word (<code>.docx</code>)、PDF、Excel、PPTX、Markdown 与代码</strong></p>
+  <p><em>An interactive multi-format document preview MCP App for Antigravity — zero external CDN, companion format auto-discovery, and same-folder drawer.</em></p>
+
+  <p>
+    <a href="https://zou-zhongyuan.github.io/antigravity-doc-preview/">🌐 在线演示与技术博客</a> ·
+    <a href="https://github.com/Zou-Zhongyuan/antigravity-doc-preview/releases/latest">📦 下载最新版本 (v1.2.0)</a> ·
+    <a href="docs/blog-post.md">📝 独立技术文章 (Markdown)</a>
+  </p>
+
+  <p>
+    <img src="https://github.com/Zou-Zhongyuan/antigravity-doc-preview/actions/workflows/ci.yml/badge.svg" alt="CI Status" />
+    <img src="https://img.shields.io/badge/MCP%20Apps-Node%2020%2B-2563eb" alt="MCP Apps" />
+    <img src="https://img.shields.io/badge/version-v1.2.0-16a34a" alt="Version v1.2.0" />
+    <img src="https://img.shields.io/badge/license-MIT-slate" alt="MIT License" />
+  </p>
+</div>
+
+---
+
+## 为什么做这个插件？
+
+在 Antigravity 中让 AI 生成作业、实验报告或项目文档时，常见两个断层体验：
+1. **点击 `.docx` / `.pptx` / `.xlsx` 链接直接报错**：聊天或文件树默认进入 IDE 内置文件标签页，只显示 *"Preview is not available for this file type"*。
+2. **成对导出时漏掉 Office 源文件**：当一次同时生成 `.docx` + `.pdf` 时，如果只打开了其中一个，往往需要切到 Finder 再打开另一个格式核对排版。
+
+**`antigravity-doc-preview`** 通过 **MCP Apps (`@modelcontextprotocol/ext-apps`)** 在 Antigravity 右侧栏（`aux_pane`）和左侧栏（`global`）直接挂载交互式预览器：所有文档在本地打包、CSP-safe 单文件内联 UI 中直接渲染，同时具备 **同名格式自动发现 + 一键切换栏 + 同目录侧边抽屉**。
+
+| 对比维度 | Antigravity 内置文件标签页 | macOS Quick Look | `antigravity-doc-preview` (`v1.2.0`) |
+| --- | --- | --- | --- |
+| Word (`.docx`) 排版渲染 | 不支持（提示无法预览） | 只读弹窗，遮挡工作区 | 侧边栏原生分页渲染、页眉页脚、表格与缩放 |
+| PDF / PPTX / Excel | 无内置 PDF/PPTX 交互 | 无法在对话流中联动切换 | PDF 目录检索、PPTX 备注、Excel 多表筛选分页 |
+| 同名多格式联动 | 需手动再找文件 | 需分别打开 | **自动发现同目录同名格式并一键切换** |
+| 对话协同 | 无上下文回传 | 无上下文回传 | AI 生成即自动推送侧边栏，支持回传当前文档路径 |
+
+---
+
+## v1.2.0 核心亮点与支持格式
+
+- **同名格式自动发现与一键切换栏**：哪怕只传入 `report.pdf`（或 `report.docx`），服务端自动扫描同目录同主文件名文件（`.docx` / `.pdf` / `.pptx` / `.xlsx` / `.md` / `.html` 等），自动写入顶部标签栏（最多 **16** 个标签）并在顶部显示 **`切换到 Word (.docx)`** / **`切换到 PDF (.pdf)`** 快捷胶囊按钮。
+- **`同目录 (N)` 侧边抽屉**：预览任意文件时点击工具栏 `同目录 (N)`，即可在侧边展开当前目录的全部可预览文件（支持关键词实时筛选、自动过滤 `~$` Office 锁文件），点哪份看哪份。
+- **单文件 CSP-safe 内联前端**：`esbuild` 将 `docx-preview`、`jszip`、`marked`、`highlight.js` 与样式打包为零外链的单个 `dist/app.html`，彻底离线可用。
+- **防漏传常驻规则 (`rules/AGENTS.md`)**：明确约束 AI 在导出成对文件（如 `.docx` + `.pdf`）时禁止省略 Office 源文件，必须单次批量注册进 `paths`。
+
+| 格式 | 渲染引擎 | 交互特性 |
+| --- | --- | --- |
+| `.docx` | `docx-preview` + `jszip` | 分页纸张排版、页眉页脚、表格、嵌入图片、缩放与适配宽度 |
+| `.pdf` | Python `pymupdf`（按需） | 懒加载页面渲染、缩略目录 TOC、全文关键词搜索跳转 |
+| `.xlsx`, `.xls`, `.csv`, `.tsv` | SheetJS (`xlsx`) | 多工作表标签、表头吸顶、行筛选、分页加载 |
+| `.pptx` | `python-pptx` + `Pillow`（按需） | 16:9 幻灯片卡片、列表、表格、图片、演讲者备注 |
+| `.md`, `.html`, `.rtf` | `marked` / macOS `textutil` | 纸张阅读视图、代码语法高亮、大纲目录、源码切换 |
+| `.svg`, 图片, 代码/JSON | 原生渲染 + `highlight.js` | 透明棋盘格切换、JSON 一键格式化、大文件截断保护 |
+
+---
+
+## 安装与运行
+
+### 方式一：直接下载 Release 安装包（推荐）
+
+1. 前往 [Releases 页面](https://github.com/Zou-Zhongyuan/antigravity-doc-preview/releases/latest) 下载 `antigravity-doc-preview-v1.2.0.zip` 并解压。
+2. 在解压目录运行安装脚本（会自动安装到 `~/.gemini/config/plugins/doc-preview` 并安装生产依赖）：
+   ```bash
+   sh ./install.sh
+   ```
+3. 在 Antigravity 的 **Customizations / Plugins** 中开启 `doc-preview`（如已开启，先关闭再打开即可重载后台）。
+4. （可选）如需预览 `.pdf` 与 `.pptx`：
+   ```bash
+   pip install pymupdf python-pptx pillow
+   ```
+
+### 方式二：从源码构建与测试
+
+```bash
+git clone https://github.com/Zou-Zhongyuan/antigravity-doc-preview.git
+cd antigravity-doc-preview
+npm ci
+npm run build
+npm test
+```
+
+- `npm run build`：通过 `scripts/build.mjs` 生成单文件 `dist/app.html` 与 `dist/server.mjs`，并断言不含任何外部 `<script src>` / `<link href>`。
+- `npm test`：运行 `tests/smoke.test.mjs`，通过 stdio JSON-RPC 启动真实 `dist/server.mjs`，验证 `preview_document` 同名伴生文件自动发现、`app_load_document` 加载 `.docx` 以及 `~$` 锁文件过滤。
+
+---
+
+## 系统架构
+
+```mermaid
+flowchart LR
+    U["用户 / Antigravity 对话"] -->|"preview_document(path, paths)"| MCP["MCP Server (dist/server.mjs)"]
+    MCP -->|"扫描同目录同名文件 & 历史"| FS["本地文档 / history.json"]
+    MCP -->|"PDF / PPTX 按需调用"| PY["scripts/doc_helper.py (pymupdf / python-pptx)"]
+    MCP -->|"MCP App Resource (ui://doc-preview/app.html)"| UI["侧边栏交互视图 (dist/app.html)"]
+    UI -->|"app_load_document / app_list_directory"| MCP
+    UI -->|"docx-preview / SheetJS / marked / hljs"| R["侧边栏实时渲染 + 同名切换 + 同目录抽屉"]
+```
+
+---
+
+## 关联仓库
+
+- **配套原创工具集**：[Zou-Zhongyuan/antigravity-toolkit](https://github.com/Zou-Zhongyuan/antigravity-toolkit) — 收录 `docx-builder`（1,343 行 Word 生成/模板回填 CLI，与本插件构成“生成 + 预览”闭环）、`weixin-clawbot`（官方微信 ClawBot + Mac 微信本地文件只读检索）、`agy-plugin-autoupdate` 与 `visual-progress`。
+
+---
+
+## License
+
+[MIT License](LICENSE) © 2026 Zhongyuan Zou

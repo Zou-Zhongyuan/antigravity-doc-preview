@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>antigravity-doc-preview · 侧边栏多格式交互文档预览 MCP App</title>
+  <meta name="description" content="让 Antigravity 在侧边栏直接渲染 Word (.docx)、PDF、Excel、PPTX 与 Markdown 的 MCP App 插件，支持同名格式一键切换与同目录文件抽屉。" />
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container nav-inner">
+      <a class="brand" href="#top">
+        <img src="assets/logo.svg" alt="logo" width="28" height="28" />
+        <span>antigravity-doc-preview</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#demo">交互演示</a>
+        <a href="#blog">工程博客</a>
+        <a href="#quickstart">快速开始</a>
+        <a href="https://github.com/Zou-Zhongyuan/antigravity-doc-preview" target="_blank" rel="noopener">GitHub</a>
+        <button id="theme-toggle" class="btn btn-sm" type="button">切换深色</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-inner">
+        <img class="hero-logo" src="assets/logo.svg" alt="antigravity-doc-preview" width="84" height="84" />
+        <div class="badge-row">
+          <span class="badge">v1.2.0</span>
+          <span class="badge">MCP Apps</span>
+          <span class="badge">CSP-Safe 单文件 UI</span>
+          <span class="badge">MIT License</span>
+        </div>
+        <h1>在 Antigravity 侧边栏直接预览 Word、PDF、表格与幻灯片</h1>
+        <p class="hero-sub">
+          彻底告别 <em>“Preview is not available for this file type”</em>。生成成对文档时自动发现同目录同名格式，支持一键切换 <code>.docx ↔ .pdf ↔ .md</code> 与同目录抽屉浏览。
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/Zou-Zhongyuan/antigravity-doc-preview/releases/latest" target="_blank" rel="noopener">下载 Release (v1.2.0)</a>
+          <a class="btn" href="https://github.com/Zou-Zhongyuan/antigravity-doc-preview" target="_blank" rel="noopener">查看源码仓库</a>
+          <a class="btn" href="#blog">阅读工程实践文章</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="demo" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>交互式侧边栏模拟器（v1.2.0 实景体验）</h2>
+          <p>模拟当 AI 仅传入一个 <code>.pdf</code> 路径时，插件如何自动检出同目录的 <code>.docx</code> / <code>.md</code>、生成顶部 16 标签栏与一键切换胶囊，并提供同目录筛选抽屉。</p>
+        </div>
+
+        <div class="demo-shell">
+          <div class="demo-toolbar">
+            <div class="demo-toolbar-left">
+              <span class="demo-badge" id="demo-badge">DOCX</span>
+              <div>
+                <div class="demo-title" id="demo-title">SWE301_Test_Estimation_Final.docx</div>
+                <div class="demo-meta" id="demo-meta">42.8 KB · 同目录已扫描 4 份文档</div>
+              </div>
+            </div>
+            <div class="demo-toolbar-actions">
+              <div class="demo-zoom-group">
+                <button class="btn btn-xs" id="demo-zoom-out" type="button">−</button>
+                <span id="demo-zoom-label">100%</span>
+                <button class="btn btn-xs" id="demo-zoom-in" type="button">+</button>
+              </div>
+              <button class="btn btn-xs btn-active" id="demo-folder-toggle" type="button">同目录 (4)</button>
+            </div>
+          </div>
+
+          <div class="demo-tabs" id="demo-tabs"></div>
+          <div class="demo-companion-bar" id="demo-companion-bar"></div>
+
+          <div class="demo-workspace">
+            <aside class="demo-sidebar" id="demo-sidebar">
+              <div class="demo-sidebar-title">同目录文档 (4)</div>
+              <input id="demo-folder-filter" class="demo-filter" type="text" placeholder="筛选同目录文件..." />
+              <div id="demo-folder-list"></div>
+            </aside>
+
+            <div class="demo-stage">
+              <div class="demo-paper" id="demo-paper"></div>
+            </div>
+          </div>
+        </div>
+
+        <details class="payload-box" open>
+          <summary>实时查看 MCP <code>structuredContent</code> 返回结构（点击上方标签或切换胶囊同步更新）</summary>
+          <pre><code id="demo-json"></code></pre>
+        </details>
+      </div>
+    </section>
+
+    <section id="blog" class="section section-alt">
+      <div class="container article-wrap">
+        <div class="section-head">
+          <h2>工程技术复盘：为什么 Antigravity 里的 Word 总是看不了，以及我们怎么解决它</h2>
+          <p>完整可复制版 Markdown 原文见仓库 <a href="https://github.com/Zou-Zhongyuan/antigravity-doc-preview/blob/main/docs/blog-post.md" target="_blank" rel="noopener"><code>docs/blog-post.md</code></a>。</p>
+        </div>
+
+        <article class="prose">
+          <h3>1. 问题根源：文件标签页边界与“成对导出漏传”</h3>
+          <p>
+            很多用户装了预览插件后，还是会在对话里遇到 <code>.docx</code> 无法查看的问题。排查下来其实由两个原因叠加导致：
+          </p>
+          <ul>
+            <li><strong>平台交互边界</strong>：Antigravity 的 Agent 插件运行在 MCP App 侧边栏沙盒（<code>aux_pane</code>）中，无法拦截主编辑区点击 <code>file://</code> 链接或左侧文件树的内置编辑器。</li>
+            <li><strong>成对导出漏传</strong>：当一次任务同时生成 <code>.docx</code> 和 <code>.pdf</code> 时，如果只把 <code>.pdf</code> 传给了 <code>preview_document</code>，<code>.docx</code> 就不会进入侧边栏历史和标签栏。</li>
+          </ul>
+
+          <h3>2. 架构权衡：单文件 CSP 内联与按需 Python 桥接</h3>
+          <p>
+            MCP App 的宿主 WebView 禁止加载外部 CDN 脚本与样式。因此构建脚本 <code>scripts/build.mjs</code> 使用 <code>esbuild</code> 将 <code>docx-preview</code>、<code>jszip</code>、<code>marked</code>、<code>highlight.js</code> 与 CSS 全部内联进单个 <code>dist/app.html</code>，并在构建期用正则断言零外部 <code>&lt;script src&gt;</code> / <code>&lt;link href&gt;</code>。
+          </p>
+          <p>
+            对于体积大、依赖重的 PDF 栅格化与 PPTX 解析，则保持 Node 侧按需拉起 <code>scripts/doc_helper.py</code>，同时用最大并发队列（<code>MAX_CONCURRENT_CALLS = 2</code>）避免多页 PDF 滚动时触发宿主并发上限。
+          </p>
+
+          <h3>3. v1.2.0 的三项工程改进</h3>
+          <ol>
+            <li><strong>同名格式自动发现（Auto Companion Discovery）</strong>：在 <code>src/server.mjs</code> 中通过 <code>findSiblingDocuments()</code> 扫描同目录同主文件名文档（过滤 <code>~$</code> 临时锁文件），即使只传入 <code>.pdf</code> 也会自动把同名的 <code>.docx</code> / <code>.md</code> 注册进标签栏并返回 <code>companions</code> 数组。</li>
+            <li><strong>防状态覆盖的 <code>同目录</code> 侧边抽屉</strong>：在 <code>src/app/main.js</code> 中将侧边栏抽象为互斥的 <code>sidebarMode</code>（<code>none</code> / <code>toc</code> / <code>folder</code>），确保各格式渲染器在切换文档时不会误关用户正在使用的同目录列表。</li>
+            <li><strong>可验证的 Stdio JSON-RPC 冒烟测试</strong>：新增 <code>tests/smoke.test.mjs</code>，在零 GUI 环境下直接通过标准输入输出向 <code>dist/server.mjs</code> 发送 MCP 握手与工具调用请求，保障每次打包与 CI 构建都真实可用。</li>
+          </ol>
+        </article>
+      </div>
+    </section>
+
+    <section id="quickstart" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>快速安装与常用排查</h2>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>一键安装插件</h3>
+            <pre><code>git clone https://github.com/Zou-Zhongyuan/antigravity-doc-preview.git
+cd antigravity-doc-preview
+sh ./install.sh</code></pre>
+            <p class="muted">安装后在 Antigravity 插件页开关一次 <code>doc-preview</code> 即可热加载新后台。</p>
+          </div>
+          <div class="card">
+            <h3>常见问题排查</h3>
+            <ul class="compact-list">
+              <li><strong>点聊天的 <code>.docx</code> 链接提示无法预览？</strong> 请看右侧 <code>文档预览</code> 标签栏（<code>+</code> → 文档预览），不要直接点主编辑区文件链接。</li>
+              <li><strong>更新后看不到“同名格式切换”栏？</strong> 旧 Node MCP 进程还在运行，在插件页把 <code>doc-preview</code> 关闭再重新打开即可。</li>
+              <li><strong>PDF / PPTX 无法打开？</strong> 安装可选 Python 依赖：<code>pip install pymupdf python-pptx pillow</code>。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>Built by <a href="https://github.com/Zou-Zhongyuan" target="_blank" rel="noopener">Zhongyuan Zou</a></span>
+      <span><a href="https://github.com/Zou-Zhongyuan/antigravity-doc-preview/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a> · <a href="https://github.com/Zou-Zhongyuan/antigravity-toolkit" target="_blank" rel="noopener">antigravity-toolkit</a></span>
+    </div>
+  </footer>
+
+  <script src="showcase.js"></script>
+</body>
+</html>

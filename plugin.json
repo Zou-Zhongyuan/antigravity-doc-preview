@@ -1,0 +1,12 @@
+{
+  "name": "doc-preview",
+  "displayName": "Document Preview",
+  "version": "1.2.0",
+  "description": "Preview Word (.docx), PDF, Excel/CSV, PowerPoint (.pptx), Markdown, HTML, RTF, SVG, images, and code natively inside Antigravity's side pane.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开文档预览面板，查看我最近打开的文件",
+    "生成一份项目周报 Word 文档并直接在侧边栏预览",
+    "预览 ~/Documents 里的指定 PDF 或 Excel 文件"
+  ]
+}
