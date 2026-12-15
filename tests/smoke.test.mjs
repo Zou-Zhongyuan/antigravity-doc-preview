@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -32,11 +33,19 @@ fs.mkdirSync(docsDir, { recursive: true });
 fs.mkdirSync(dataDir, { recursive: true });
 
 const docxPath = path.join(docsDir, 'report.docx');
+const largeDocxPath = path.join(docsDir, 'large.docx');
 const mdPath = path.join(docsDir, 'report.md');
 const txtPath = path.join(docsDir, 'notes.txt');
 const lockPath = path.join(docsDir, '~$report.docx');
 
+const largeBuf = Buffer.alloc(2 * 1024 * 1024);
+Buffer.from('PK\x03\x04').copy(largeBuf, 0);
+for (let i = 4; i < largeBuf.length; i += 4096) {
+  largeBuf[i] = (i >> 8) & 0xff;
+}
+
 fs.writeFileSync(docxPath, Buffer.from('PK\x03\x04minimal-docx-fixture-bytes'));
+fs.writeFileSync(largeDocxPath, largeBuf);
 fs.writeFileSync(mdPath, '# Report\n\nSmoke test companion fixture.\n', 'utf-8');
 fs.writeFileSync(txtPath, 'Additional folder file\n', 'utf-8');
 fs.writeFileSync(lockPath, 'office-lock', 'utf-8');
@@ -96,14 +105,32 @@ try {
     },
   });
   const initRes = await nextMessage();
-  assert.equal(initRes.result?.serverInfo?.version, '1.2.0');
+  assert.equal(initRes.result?.serverInfo?.version, '1.3.0');
 
   send({ jsonrpc: '2.0', method: 'notifications/initialized', params: {} });
+
+  send({
+    jsonrpc: '2.0',
+    id: 2,
+    method: 'tools/list',
+    params: {},
+  });
+  const toolsRes = await nextMessage();
+  const toolNames = (toolsRes.result?.tools || []).map((t) => t.name);
+  for (const requiredTool of [
+    'preview_document',
+    'app_load_document',
+    'app_load_binary_chunk',
+    'app_docx_fallback_html',
+    'app_docx_to_pdf_info',
+  ]) {
+    assert.ok(toolNames.includes(requiredTool), `tools/list must include ${requiredTool}`);
+  }
 
   // Preview ONLY report.md and assert report.docx is auto-discovered
   send({
     jsonrpc: '2.0',
-    id: 2,
+    id: 3,
     method: 'tools/call',
     params: { name: 'preview_document', arguments: { path: mdPath } },
   });
@@ -125,27 +152,28 @@ try {
     'folderDocs must exclude Office ~$ lock files',
   );
 
-  // Load report.docx via app_load_document
+  // Load small report.docx via app_load_document (inline mode)
   send({
     jsonrpc: '2.0',
-    id: 3,
+    id: 4,
     method: 'tools/call',
     params: { name: 'app_load_document', arguments: { path: docxPath } },
   });
   const loadRes = await nextMessage();
   const loadSc = loadRes.result?.structuredContent;
   assert.equal(loadSc.docType, 'docx');
+  assert.equal(loadSc.chunked, false, 'small docx should load inline');
   assert.ok(loadSc.base64 && loadSc.base64.length > 10, 'docx base64 payload should be present');
   assert.ok(
     loadSc.companions.some((c) => c.path === mdPath),
     'loading docx must discover report.md companion',
   );
-  assert.ok(loadSc.folderDocs.length >= 3, 'folderDocs should contain all 3 regular files');
+  assert.ok(loadSc.folderDocs.length >= 4, 'folderDocs should contain all 4 regular files');
 
   // Verify app_list_directory hides ~$ lock files
   send({
     jsonrpc: '2.0',
-    id: 4,
+    id: 5,
     method: 'tools/call',
     params: { name: 'app_list_directory', arguments: { dirPath: docsDir } },
   });
@@ -156,6 +184,41 @@ try {
     false,
     'app_list_directory must exclude Office ~$ lock files',
   );
+
+  // Load 2 MiB large.docx via chunked transfer and verify byte-for-byte SHA-256
+  send({
+    jsonrpc: '2.0',
+    id: 6,
+    method: 'tools/call',
+    params: { name: 'app_load_document', arguments: { path: largeDocxPath } },
+  });
+  const largeMetaRes = await nextMessage();
+  const largeMeta = largeMetaRes.result?.structuredContent;
+  assert.equal(largeMeta.docType, 'docx');
+  assert.equal(largeMeta.chunked, true, '2 MiB docx must use chunked transfer');
+  assert.equal(largeMeta.totalBytes, 2 * 1024 * 1024);
+  assert.equal(largeMeta.totalChunks, 4);
+
+  const reassembled = Buffer.alloc(largeMeta.totalBytes);
+  for (let i = 0; i < largeMeta.totalChunks; i++) {
+    const offset = i * largeMeta.chunkSize;
+    send({
+      jsonrpc: '2.0',
+      id: 7 + i,
+      method: 'tools/call',
+      params: {
+        name: 'app_load_binary_chunk',
+        arguments: { path: largeDocxPath, offset, length: largeMeta.chunkSize },
+      },
+    });
+    const chunkRes = await nextMessage();
+    const chunkSc = chunkRes.result?.structuredContent;
+    assert.ok(chunkSc?.base64, `chunk ${i} must return base64`);
+    Buffer.from(chunkSc.base64, 'base64').copy(reassembled, offset);
+  }
+  const expectedHash = crypto.createHash('sha256').update(largeBuf).digest('hex');
+  const actualHash = crypto.createHash('sha256').update(reassembled).digest('hex');
+  assert.equal(actualHash, expectedHash, 'reassembled chunked docx SHA-256 must match source');
 
   console.log('All doc-preview MCP smoke tests passed!');
 } finally {

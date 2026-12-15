@@ -1,7 +1,7 @@
 {
   "name": "doc-preview",
   "displayName": "Document Preview",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Preview Word (.docx), PDF, Excel/CSV, PowerPoint (.pptx), Markdown, HTML, RTF, SVG, images, and code natively inside Antigravity's side pane.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

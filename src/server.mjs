@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,7 +24,10 @@ const PLUGIN_ROOT = path.resolve(__dirname, '..');
 const APP_URI = 'ui://doc-preview/app.html';
 const MAX_HISTORY = 40;
 const MAX_TABS = 16;
-const MAX_BINARY_BYTES = 6 * 1024 * 1024; // 6 MiB raw limit before base64
+const MAX_DOCX_BYTES = 32 * 1024 * 1024; // 32 MiB raw limit via chunked loading
+const MAX_IMAGE_BYTES = 16 * 1024 * 1024; // 16 MiB raw limit via chunked loading
+const BINARY_CHUNK_BYTES = 512 * 1024; // 512 KiB raw -> ~683 KiB base64 per chunk
+const INLINE_BINARY_THRESHOLD = 1536 * 1024; // 1.5 MiB raw -> ~2 MiB base64 inline threshold
 const MAX_TEXT_BYTES = 2 * 1024 * 1024; // 2 MiB text limit
 const MAX_CODE_BYTES = 1024 * 1024; // 1 MiB code limit
 
@@ -68,6 +72,23 @@ function resolvePythonBin() {
   return 'python3';
 }
 
+function resolveLibreOfficeBin() {
+  const candidates = [
+    process.env.DOC_PREVIEW_SOFFICE,
+    '/Applications/LibreOffice.app/Contents/MacOS/soffice',
+    '/opt/homebrew/bin/soffice',
+    '/usr/local/bin/soffice',
+    '/usr/bin/soffice',
+  ].filter(Boolean);
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 const DATA_DIR = parseDataDir();
 const HISTORY_PATH = path.join(DATA_DIR, 'history.json');
 const PYTHON_BIN = resolvePythonBin();
@@ -84,6 +105,7 @@ const IMAGE_MIMES = {
 function detectDocType(filePath) {
   const ext = path.extname(filePath).toLowerCase();
   if (ext === '.docx') return 'docx';
+  if (ext === '.doc') return 'doc';
   if (ext === '.pdf') return 'pdf';
   if (['.xlsx', '.xls', '.csv', '.tsv'].includes(ext)) return 'spreadsheet';
   if (ext === '.pptx') return 'pptx';
@@ -97,6 +119,7 @@ function detectDocType(filePath) {
 
 const COMPANION_EXTS = new Set([
   '.docx',
+  '.doc',
   '.pdf',
   '.pptx',
   '.xlsx',
@@ -112,6 +135,7 @@ const COMPANION_EXTS = new Set([
 
 const COMPANION_PRIORITY = [
   '.docx',
+  '.doc',
   '.pdf',
   '.pptx',
   '.xlsx',
@@ -298,7 +322,7 @@ function errorResult(message) {
 
 const server = new McpServer({
   name: 'doc-preview',
-  version: '1.2.0',
+  version: '1.3.0',
 });
 
 function getRecentTabs(limit = MAX_TABS) {
@@ -369,7 +393,7 @@ registerAppTool(
   {
     title: 'Preview Document',
     description:
-      'Open and interactively preview a local document (.docx, .pdf, .xlsx, .csv, .pptx, .md, .html, .rtf, .svg, images, code/json) inside the Antigravity side pane. Call without path to open the recent documents browser.',
+      'Open and interactively preview a local document (.docx, .doc, .pdf, .xlsx, .csv, .pptx, .md, .html, .rtf, .svg, images, code/json) inside the Antigravity side pane. Call without path to open the recent documents browser.',
     inputSchema: {
       path: z
         .string()
@@ -548,22 +572,54 @@ registerAppTool(
       const summary = `Loaded ${name} (${docType}, ${stat.size} bytes)`;
 
       if (docType === 'docx') {
-        if (stat.size > MAX_BINARY_BYTES) {
+        if (stat.size > MAX_DOCX_BYTES) {
           return jsonResult(
             {
               ...baseMeta,
               docType: 'too_large',
-              limitBytes: MAX_BINARY_BYTES,
-              message: `该 DOCX 文件体积为 ${(stat.size / (1024 * 1024)).toFixed(2)} MB，超过内联预览上限（6 MB），请使用 Quick Look 或默认应用打开。`,
+              limitBytes: MAX_DOCX_BYTES,
+              message: `该 DOCX 文件体积为 ${(stat.size / (1024 * 1024)).toFixed(2)} MB，超过预览上限（32 MB），请使用 Quick Look 或默认应用打开。`,
             },
             `File too large: ${name} (${stat.size} bytes)`,
           );
         }
-        const buf = fs.readFileSync(resolved);
+        const hasLibreOffice = Boolean(resolveLibreOfficeBin());
+        if (stat.size <= INLINE_BINARY_THRESHOLD) {
+          const buf = fs.readFileSync(resolved);
+          return jsonResult(
+            {
+              ...baseMeta,
+              hasLibreOffice,
+              chunked: false,
+              base64: buf.toString('base64'),
+            },
+            summary,
+          );
+        }
         return jsonResult(
           {
             ...baseMeta,
-            base64: buf.toString('base64'),
+            hasLibreOffice,
+            chunked: true,
+            totalBytes: stat.size,
+            chunkSize: BINARY_CHUNK_BYTES,
+            totalChunks: Math.ceil(stat.size / BINARY_CHUNK_BYTES),
+          },
+          summary,
+        );
+      }
+
+      if (docType === 'doc') {
+        const { stdout } = await execFileAsync(
+          '/usr/bin/textutil',
+          ['-convert', 'html', '-stdout', resolved],
+          { shell: false, maxBuffer: 15 * 1024 * 1024 },
+        );
+        return jsonResult(
+          {
+            ...baseMeta,
+            html: stdout,
+            renderNote: '旧版 .doc 已通过 macOS textutil 转换预览',
           },
           summary,
         );
@@ -661,24 +717,38 @@ registerAppTool(
       }
 
       if (docType === 'image') {
-        if (stat.size > MAX_BINARY_BYTES) {
+        if (stat.size > MAX_IMAGE_BYTES) {
           return jsonResult(
             {
               ...baseMeta,
               docType: 'too_large',
-              limitBytes: MAX_BINARY_BYTES,
-              message: `图片体积为 ${(stat.size / (1024 * 1024)).toFixed(2)} MB，超过预览上限（6 MB）。`,
+              limitBytes: MAX_IMAGE_BYTES,
+              message: `图片体积为 ${(stat.size / (1024 * 1024)).toFixed(2)} MB，超过预览上限（16 MB）。`,
             },
             `File too large: ${name} (${stat.size} bytes)`,
           );
         }
-        const buf = fs.readFileSync(resolved);
         const mimeType = IMAGE_MIMES[ext] || 'application/octet-stream';
+        if (stat.size <= INLINE_BINARY_THRESHOLD) {
+          const buf = fs.readFileSync(resolved);
+          return jsonResult(
+            {
+              ...baseMeta,
+              mimeType,
+              chunked: false,
+              dataUrl: `data:${mimeType};base64,${buf.toString('base64')}`,
+            },
+            summary,
+          );
+        }
         return jsonResult(
           {
             ...baseMeta,
             mimeType,
-            dataUrl: `data:${mimeType};base64,${buf.toString('base64')}`,
+            chunked: true,
+            totalBytes: stat.size,
+            chunkSize: BINARY_CHUNK_BYTES,
+            totalChunks: Math.ceil(stat.size / BINARY_CHUNK_BYTES),
           },
           summary,
         );
@@ -911,6 +981,177 @@ registerAppTool(
       return jsonResult({ ok: true, action, path: resolved });
     } catch (err) {
       return errorResult(err instanceof Error ? err.message : String(err));
+    }
+  },
+);
+
+registerAppTool(
+  server,
+  'app_load_binary_chunk',
+  {
+    title: 'Load Binary Chunk',
+    description: 'Internal app-only tool to stream a binary file chunk in base64.',
+    inputSchema: {
+      path: z.string(),
+      offset: z.number().int().min(0),
+      length: z.number().int().min(1).max(1024 * 1024).optional(),
+    },
+    _meta: {
+      ui: {
+        resourceUri: APP_URI,
+        visibility: ['app'],
+      },
+    },
+  },
+  async ({ path: inputPath, offset, length }) => {
+    try {
+      const { resolved, stat } = validateFilePath(inputPath);
+      const maxLen = length || BINARY_CHUNK_BYTES;
+      const toRead = Math.max(0, Math.min(maxLen, stat.size - offset));
+      const buf = Buffer.alloc(toRead);
+      if (toRead > 0) {
+        const fd = fs.openSync(resolved, 'r');
+        try {
+          let totalRead = 0;
+          while (totalRead < toRead) {
+            const n = fs.readSync(fd, buf, totalRead, toRead - totalRead, offset + totalRead);
+            if (n <= 0) break;
+            totalRead += n;
+          }
+          if (totalRead !== toRead) {
+            const sliced = buf.subarray(0, totalRead);
+            return jsonResult(
+              {
+                path: resolved,
+                offset,
+                bytesRead: totalRead,
+                totalBytes: stat.size,
+                base64: sliced.toString('base64'),
+              },
+              `Loaded chunk offset=${offset} (${totalRead} bytes)`,
+            );
+          }
+        } finally {
+          fs.closeSync(fd);
+        }
+      }
+      return jsonResult(
+        {
+          path: resolved,
+          offset,
+          bytesRead: toRead,
+          totalBytes: stat.size,
+          base64: buf.toString('base64'),
+        },
+        `Loaded chunk offset=${offset} (${toRead} bytes)`,
+      );
+    } catch (err) {
+      return errorResult(err instanceof Error ? err.message : String(err));
+    }
+  },
+);
+
+registerAppTool(
+  server,
+  'app_docx_fallback_html',
+  {
+    title: 'Convert DOCX Fallback HTML',
+    description: 'Internal app-only tool converting DOCX to HTML via macOS textutil when client rendering fails.',
+    inputSchema: {
+      path: z.string(),
+    },
+    _meta: {
+      ui: {
+        resourceUri: APP_URI,
+        visibility: ['app'],
+      },
+    },
+  },
+  async ({ path: inputPath }) => {
+    try {
+      const { resolved } = validateFilePath(inputPath);
+      const { stdout } = await execFileAsync(
+        '/usr/bin/textutil',
+        ['-convert', 'html', '-stdout', resolved],
+        { shell: false, maxBuffer: 15 * 1024 * 1024 },
+      );
+      return jsonResult(
+        { path: resolved, html: stdout },
+        `Converted ${path.basename(resolved)} via textutil`,
+      );
+    } catch (err) {
+      return errorResult(err instanceof Error ? err.message : String(err));
+    }
+  },
+);
+
+registerAppTool(
+  server,
+  'app_docx_to_pdf_info',
+  {
+    title: 'Convert DOCX to Cached PDF',
+    description: 'Internal app-only tool converting DOCX to a cached PDF via LibreOffice when installed.',
+    inputSchema: {
+      path: z.string(),
+    },
+    _meta: {
+      ui: {
+        resourceUri: APP_URI,
+        visibility: ['app'],
+      },
+    },
+  },
+  async ({ path: inputPath }) => {
+    let tmpOutDir = null;
+    try {
+      const soffice = resolveLibreOfficeBin();
+      if (!soffice) {
+        return errorResult('本机未检测到 LibreOffice (soffice)，无法启用高保真 PDF 排版模式。');
+      }
+      const { resolved, stat } = validateFilePath(inputPath);
+      const cacheKey = crypto
+        .createHash('sha256')
+        .update(`${resolved}|${stat.mtimeMs}|${stat.size}`)
+        .digest('hex')
+        .slice(0, 24);
+      const cacheDir = path.join(DATA_DIR, 'cache', 'docx-pdf');
+      fs.mkdirSync(cacheDir, { recursive: true });
+      const cachedPdfPath = path.join(cacheDir, `${cacheKey}.pdf`);
+
+      if (!fs.existsSync(cachedPdfPath)) {
+        tmpOutDir = fs.mkdtempSync(path.join(cacheDir, 'tmp-'));
+        await execFileAsync(
+          soffice,
+          ['--headless', '--convert-to', 'pdf', '--outdir', tmpOutDir, resolved],
+          { shell: false, timeout: 120000 },
+        );
+        const files = fs.readdirSync(tmpOutDir).filter((f) => f.toLowerCase().endsWith('.pdf'));
+        if (files.length === 0) {
+          throw new Error('LibreOffice 未生成 PDF 输出文件');
+        }
+        const generated = path.join(tmpOutDir, files[0]);
+        fs.renameSync(generated, cachedPdfPath);
+      }
+
+      const info = await runPythonHelper(['pdf-info', cachedPdfPath]);
+      return jsonResult(
+        {
+          ...info,
+          pdfPath: cachedPdfPath,
+          sourcePath: resolved,
+        },
+        `Converted ${path.basename(resolved)} to PDF (${info.pageCount || 0} pages)`,
+      );
+    } catch (err) {
+      return errorResult(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (tmpOutDir) {
+        try {
+          fs.rmSync(tmpOutDir, { recursive: true, force: true });
+        } catch {
+          // Ignore cleanup errors
+        }
+      }
     }
   },
 );

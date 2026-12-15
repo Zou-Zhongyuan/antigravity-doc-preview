@@ -108,6 +108,10 @@ const state = {
   loadToken: 0,
   canUpdateContext: false,
   tabs: [],
+  docxOutline: [],
+  docxPdfMode: false,
+  docxPdfPayload: null,
+  imageObjectUrl: null,
 };
 
 // Concurrency queue: max 2 simultaneous app tool calls (Antigravity limit is 4)
@@ -159,6 +163,59 @@ function base64ToUint8Array(base64) {
     bytes[i] = bin.charCodeAt(i);
   }
   return bytes;
+}
+
+function revokeImageObjectUrl() {
+  if (state.imageObjectUrl) {
+    URL.revokeObjectURL(state.imageObjectUrl);
+    state.imageObjectUrl = null;
+  }
+}
+
+async function loadChunkedBinary(payload, token, label, onProgress) {
+  const totalBytes = payload.totalBytes || payload.size || 0;
+  const chunkSize = payload.chunkSize || 512 * 1024;
+  const out = new Uint8Array(totalBytes);
+  const chunks = [];
+  for (let offset = 0; offset < totalBytes; offset += chunkSize) {
+    chunks.push({ offset, length: Math.min(chunkSize, totalBytes - offset) });
+  }
+
+  let completed = 0;
+  let loadedBytes = 0;
+  const totalChunks = chunks.length;
+
+  for (let i = 0; i < chunks.length; i += MAX_CONCURRENT_CALLS) {
+    if (token !== state.loadToken) return null;
+    const batch = chunks.slice(i, i + MAX_CONCURRENT_CALLS);
+    const results = await Promise.all(
+      batch.map((c) =>
+        callServer('app_load_binary_chunk', {
+          path: payload.path,
+          offset: c.offset,
+          length: c.length,
+        }),
+      ),
+    );
+    if (token !== state.loadToken) return null;
+
+    for (let j = 0; j < results.length; j++) {
+      const res = results[j];
+      if (res.isError) {
+        throw new Error(res.content?.[0]?.text || `分片加载 ${label} 失败`);
+      }
+      const data = res.structuredContent;
+      if (!data?.base64) {
+        throw new Error(`分片返回数据为空（offset=${batch[j].offset}）`);
+      }
+      const bytes = base64ToUint8Array(data.base64);
+      out.set(bytes, batch[j].offset);
+      completed++;
+      loadedBytes += bytes.length;
+    }
+    onProgress?.(completed, totalChunks, loadedBytes, totalBytes);
+  }
+  return out;
 }
 
 function escapeHtml(str) {
@@ -234,7 +291,7 @@ function updateToolbarVisibility() {
   el.zoomGroup.classList.toggle('hidden', !zoomable);
   el.zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`;
 
-  const hasToc = isDoc && ['pdf', 'markdown', 'pptx'].includes(dt);
+  const hasToc = isDoc && ['pdf', 'markdown', 'pptx', 'docx'].includes(dt);
   el.btnToc.classList.toggle('hidden', !hasToc);
   el.btnToc.classList.toggle('btn-active', hasToc && state.sidebarMode === 'toc');
 
@@ -301,6 +358,7 @@ function renderDocTabs() {
 function formatCompanionLabel(item) {
   const ext = (item?.ext || '').toLowerCase();
   if (ext === '.docx') return 'Word (.docx)';
+  if (ext === '.doc') return 'Word 97-2003 (.doc)';
   if (ext === '.pdf') return 'PDF (.pdf)';
   if (ext === '.pptx') return 'PPT (.pptx)';
   if (ext === '.xlsx' || ext === '.xls') return `Excel (${ext})`;
@@ -395,6 +453,7 @@ function renderFolderSidebar() {
 
 async function openHomeView(initialPayload = null) {
   cleanupPdfObserver();
+  revokeImageObjectUrl();
   state.mode = 'home';
   state.currentPath = null;
   state.docType = null;
@@ -594,12 +653,16 @@ async function browseDirectory(dirPath) {
 async function openDocument(docPath, opts = {}) {
   const token = ++state.loadToken;
   cleanupPdfObserver();
+  revokeImageObjectUrl();
   state.mode = 'preview';
   state.currentPath = docPath;
   state.showRaw = false;
   state.sidebarMode = opts.keepFolderSidebar ? 'folder' : 'none';
   state.showSidebar = false;
   state.companions = [];
+  state.docxOutline = [];
+  state.docxPdfMode = false;
+  state.docxPdfPayload = null;
   state.zoom = 1.0;
   state.currentPage = opts.page || 1;
   state.currentSlide = opts.page || 1;
@@ -693,7 +756,14 @@ async function renderCurrentDocument(token) {
 
   switch (payload.docType) {
     case 'docx':
-      await renderDocx(payload, token);
+      if (state.docxPdfMode && state.docxPdfPayload) {
+        await renderDocxHiFiPdf(payload, token);
+      } else {
+        await renderDocx(payload, token);
+      }
+      break;
+    case 'doc':
+      renderHtmlOrRtf(payload);
       break;
     case 'pdf':
       await renderPdf(payload, token);
@@ -715,7 +785,7 @@ async function renderCurrentDocument(token) {
       renderSvg(payload);
       break;
     case 'image':
-      renderImage(payload);
+      await renderImage(payload, token);
       break;
     default:
       renderCode(payload);
@@ -723,10 +793,285 @@ async function renderCurrentDocument(token) {
   }
 }
 
+function extractDocxOutline(bodyHost) {
+  const outline = [];
+  const seenNodes = new Set();
+  const pushHeading = (node, level) => {
+    if (!node || seenNodes.has(node)) return;
+    const text = (node.textContent || '').replace(/\s+/g, ' ').trim();
+    if (!text || text.length > 120) return;
+    seenNodes.add(node);
+    outline.push({ level: Math.max(1, Math.min(4, level)), text, el: node });
+  };
+
+  bodyHost
+    .querySelectorAll('h1, h2, h3, h4, p[class*="heading" i], p[class*="title" i]')
+    .forEach((node) => {
+      const tag = node.tagName.toLowerCase();
+      let level = 1;
+      if (tag.startsWith('h')) {
+        level = Number(tag.slice(1)) || 1;
+      } else {
+        const m = String(node.className || '').match(/heading[_-]?([1-4])/i);
+        level = m ? Number(m[1]) : 1;
+      }
+      pushHeading(node, level);
+    });
+
+  if (outline.length < 2) {
+    const headingRegex = /^(第[一二三四五六七八九十百0-9]+[章部分节]|([0-9]+(?:\.[0-9]+){0,2})[\s、.．]\S|([一二三四五六七八九十]+)[、.．]\S)/;
+    bodyHost.querySelectorAll('section.docx p').forEach((p) => {
+      if (outline.length >= 200) return;
+      const text = (p.textContent || '').replace(/\s+/g, ' ').trim();
+      if (text.length < 2 || text.length > 70) return;
+      if (headingRegex.test(text)) {
+        const dotCount = (text.match(/\./g) || []).length;
+        const level = text.startsWith('第') ? 1 : Math.min(3, dotCount + 1);
+        pushHeading(p, level);
+      }
+    });
+  }
+
+  return outline.slice(0, 200);
+}
+
+function renderDocxSidebar() {
+  if (state.sidebarMode === 'folder') return;
+  if (!state.showSidebar || state.sidebarMode !== 'toc') {
+    el.sidebar.classList.add('hidden');
+    return;
+  }
+  el.sidebar.classList.remove('hidden');
+  el.sidebar.innerHTML = '';
+
+  const title = document.createElement('div');
+  title.className = 'sidebar-title';
+  title.textContent = `文档大纲 (${state.docxOutline.length})`;
+  el.sidebar.appendChild(title);
+
+  if (state.docxOutline.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'doc-meta';
+    empty.textContent = '未识别到标题层级';
+    el.sidebar.appendChild(empty);
+    return;
+  }
+
+  for (const item of state.docxOutline) {
+    const btn = document.createElement('button');
+    btn.className = 'toc-item';
+    btn.style.paddingLeft = `${8 + Math.max(0, (item.level - 1) * 12)}px`;
+    btn.textContent = item.text;
+    btn.title = item.text;
+    btn.onclick = () => item.el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    el.sidebar.appendChild(btn);
+  }
+}
+
+function attachDocxSearchToolbar(payload, bodyHost, token) {
+  el.subbar.classList.remove('hidden');
+  el.subbar.innerHTML = `
+    <form class="subbar-group" id="docx-search-form">
+      <input id="docx-search-input" class="input-sm" type="text" placeholder="搜索 Word 正文..." style="width:190px" />
+      <button type="submit" class="btn btn-sm">搜索</button>
+      <button type="button" id="docx-search-prev" class="btn btn-sm hidden">▲</button>
+      <button type="button" id="docx-search-next" class="btn btn-sm hidden">▼</button>
+      <span id="docx-search-count" class="doc-meta"></span>
+    </form>
+    <div class="subbar-group" id="docx-mode-group"></div>
+  `;
+
+  if (payload.hasLibreOffice) {
+    const modeGroup = document.getElementById('docx-mode-group');
+    const hifiBtn = document.createElement('button');
+    hifiBtn.type = 'button';
+    hifiBtn.id = 'docx-hifi-btn';
+    hifiBtn.className = 'btn btn-sm btn-primary';
+    hifiBtn.textContent = '高保真排版 (PDF)';
+    hifiBtn.onclick = async () => {
+      hifiBtn.disabled = true;
+      hifiBtn.textContent = '正在调用 LibreOffice 转换...';
+      try {
+        if (!state.docxPdfPayload) {
+          const res = await callServer('app_docx_to_pdf_info', { path: payload.path });
+          if (token !== state.loadToken) return;
+          if (res.isError) throw new Error(res.content?.[0]?.text || '转换失败');
+          const info = res.structuredContent;
+          if (!info?.pdfPath) throw new Error('未返回转换后的 PDF 路径');
+          state.docxPdfPayload = {
+            ...info,
+            path: info.pdfPath,
+            size: payload.size,
+            isDocxHifi: true,
+          };
+        }
+        state.docxPdfMode = true;
+        state.zoom = 1.0;
+        updateToolbarVisibility();
+        await renderDocxHiFiPdf(payload, token);
+      } catch (err) {
+        hifiBtn.disabled = false;
+        hifiBtn.textContent = '高保真排版 (PDF)';
+        showToast(`LibreOffice 转换失败：${err.message}`);
+      }
+    };
+    modeGroup?.appendChild(hifiBtn);
+  }
+
+  let hits = [];
+  let activeIdx = -1;
+
+  const clearHighlights = () => {
+    bodyHost.querySelectorAll('mark.docx-search-hit').forEach((mark) => {
+      mark.replaceWith(document.createTextNode(mark.textContent || ''));
+    });
+    bodyHost.normalize();
+    hits = [];
+    activeIdx = -1;
+  };
+
+  const updateActiveHit = (idx) => {
+    const countEl = document.getElementById('docx-search-count');
+    const prevBtn = document.getElementById('docx-search-prev');
+    const nextBtn = document.getElementById('docx-search-next');
+    if (hits.length === 0) {
+      prevBtn?.classList.add('hidden');
+      nextBtn?.classList.add('hidden');
+      if (countEl) countEl.textContent = '';
+      return;
+    }
+    hits.forEach((m) => m.classList.remove('active'));
+    activeIdx = ((idx % hits.length) + hits.length) % hits.length;
+    const cur = hits[activeIdx];
+    cur.classList.add('active');
+    cur.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    prevBtn?.classList.remove('hidden');
+    nextBtn?.classList.remove('hidden');
+    if (countEl) countEl.textContent = `${activeIdx + 1} / ${hits.length}`;
+  };
+
+  const runSearch = (query) => {
+    clearHighlights();
+    const needle = (query || '').trim();
+    if (!needle) {
+      updateActiveHit(0);
+      return;
+    }
+    const lowerNeedle = needle.toLowerCase();
+    const walker = document.createTreeWalker(bodyHost, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+        if (node.parentElement?.closest('style, script, mark, svg')) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        return node.nodeValue.toLowerCase().includes(lowerNeedle)
+          ? NodeFilter.FILTER_ACCEPT
+          : NodeFilter.FILTER_REJECT;
+      },
+    });
+    const textNodes = [];
+    let n;
+    while ((n = walker.nextNode())) {
+      textNodes.push(n);
+    }
+
+    for (const node of textNodes) {
+      if (hits.length >= 200) break;
+      const val = node.nodeValue || '';
+      const lowerVal = val.toLowerCase();
+      let pos = 0;
+      let matchIdx = lowerVal.indexOf(lowerNeedle, pos);
+      if (matchIdx === -1) continue;
+
+      const frag = document.createDocumentFragment();
+      while (matchIdx !== -1 && hits.length < 200) {
+        if (matchIdx > pos) {
+          frag.appendChild(document.createTextNode(val.slice(pos, matchIdx)));
+        }
+        const mark = document.createElement('mark');
+        mark.className = 'docx-search-hit';
+        mark.textContent = val.slice(matchIdx, matchIdx + needle.length);
+        frag.appendChild(mark);
+        hits.push(mark);
+        pos = matchIdx + needle.length;
+        matchIdx = lowerVal.indexOf(lowerNeedle, pos);
+      }
+      if (pos < val.length) {
+        frag.appendChild(document.createTextNode(val.slice(pos)));
+      }
+      node.parentNode?.replaceChild(frag, node);
+    }
+
+    if (hits.length === 0) {
+      const countEl = document.getElementById('docx-search-count');
+      if (countEl) countEl.textContent = '0 处匹配';
+      document.getElementById('docx-search-prev')?.classList.add('hidden');
+      document.getElementById('docx-search-next')?.classList.add('hidden');
+      showToast('未找到匹配文本');
+    } else {
+      updateActiveHit(0);
+    }
+  };
+
+  document.getElementById('docx-search-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = document.getElementById('docx-search-input')?.value || '';
+    runSearch(q);
+  });
+  document.getElementById('docx-search-prev')?.addEventListener('click', () => updateActiveHit(activeIdx - 1));
+  document.getElementById('docx-search-next')?.addEventListener('click', () => updateActiveHit(activeIdx + 1));
+}
+
+async function renderDocxHiFiPdf(docxPayload, token) {
+  if (!state.docxPdfPayload) return;
+  await renderPdf(state.docxPdfPayload, token);
+  if (token !== state.loadToken) return;
+  el.docMeta.textContent = `Word 高保真排版 (PDF) · 共 ${state.docxPdfPayload.pageCount || 0} 页 · ${formatBytes(docxPayload.size)} · ${docxPayload.path}`;
+  const backBtn = document.createElement('button');
+  backBtn.type = 'button';
+  backBtn.className = 'btn btn-sm btn-primary';
+  backBtn.textContent = '返回极速 Word 视图';
+  backBtn.onclick = async () => {
+    state.docxPdfMode = false;
+    state.zoom = 1.0;
+    updateToolbarVisibility();
+    await renderDocx(docxPayload, token);
+  };
+  el.subbar.appendChild(backBtn);
+}
+
 async function renderDocx(payload, token) {
   el.viewport.classList.remove('plain-bg');
   hideTocSidebarIfNotFolder();
 
+  let bytes = payload._cachedBytes;
+  if (!bytes) {
+    if (payload.chunked) {
+      el.viewport.classList.add('plain-bg');
+      el.viewport.innerHTML = `
+        <div class="empty-state">
+          <div id="docx-load-text">正在分片加载 Word 文档（${formatBytes(payload.size)}）... 0%</div>
+          <div class="progress-bar-track"><div id="docx-load-fill" class="progress-bar-fill" style="width:0%"></div></div>
+        </div>
+      `;
+      bytes = await loadChunkedBinary(payload, token, 'Word 文档', (done, total, loaded, all) => {
+        const pct = Math.min(100, Math.round((loaded / Math.max(1, all)) * 100));
+        const txt = document.getElementById('docx-load-text');
+        const fill = document.getElementById('docx-load-fill');
+        if (txt) txt.textContent = `正在分片加载 Word 文档（${done}/${total} 片 · ${formatBytes(loaded)} / ${formatBytes(all)}）... ${pct}%`;
+        if (fill) fill.style.width = `${pct}%`;
+      });
+      if (!bytes || token !== state.loadToken) return;
+      payload._cachedBytes = bytes;
+    } else if (payload.base64) {
+      bytes = base64ToUint8Array(payload.base64);
+      payload._cachedBytes = bytes;
+    } else {
+      throw new Error('缺少 Word 文档内容');
+    }
+  }
+
+  el.viewport.classList.remove('plain-bg');
   const vw = el.viewport.clientWidth || 720;
   if (vw < 860 && state.zoom === 1.0) {
     state.zoom = Math.max(0.55, Math.min(1.0, Math.round(((vw - 40) / 810) * 100) / 100));
@@ -744,8 +1089,7 @@ async function renderDocx(payload, token) {
   const bodyHost = document.getElementById('docx-body-host');
   const styleHost = document.getElementById('docx-style-host');
   try {
-    const bytes = base64ToUint8Array(payload.base64);
-    await renderAsync(bytes.buffer, bodyHost, styleHost, {
+    await renderAsync(bytes.slice().buffer, bodyHost, styleHost, {
       inWrapper: true,
       ignoreWidth: false,
       ignoreHeight: false,
@@ -761,8 +1105,37 @@ async function renderDocx(payload, token) {
     if (pageCount > 0) {
       el.docMeta.textContent = `Word 文档 · ${pageCount} 页 · ${formatBytes(payload.size)} · ${payload.path}`;
     }
+    state.docxOutline = extractDocxOutline(bodyHost);
+    attachDocxSearchToolbar(payload, bodyHost, token);
+    if (state.sidebarMode === 'toc' && state.showSidebar) {
+      renderDocxSidebar();
+    }
   } catch (err) {
     if (token !== state.loadToken) return;
+    try {
+      const fbRes = await callServer('app_docx_fallback_html', { path: payload.path });
+      if (token !== state.loadToken) return;
+      const fbHtml = fbRes.structuredContent?.html;
+      if (!fbRes.isError && fbHtml) {
+        el.viewport.innerHTML = `
+          <div class="fallback-banner">
+            <span>Word 完整排版渲染失败（${escapeHtml(err?.message || String(err))}），已自动切换为 macOS textutil 兼容预览</span>
+            <div class="subbar-group">
+              <button type="button" class="btn btn-sm btn-primary" id="docx-fb-ql">Quick Look</button>
+              <button type="button" class="btn btn-sm" id="docx-fb-open">默认应用打开</button>
+            </div>
+          </div>
+          <div class="paper-desk">
+            <div class="paper-sheet markdown-body">${sanitizeHtml(fbHtml)}</div>
+          </div>
+        `;
+        document.getElementById('docx-fb-ql')?.addEventListener('click', () => openExternally('quicklook'));
+        document.getElementById('docx-fb-open')?.addEventListener('click', () => openExternally('default'));
+        return;
+      }
+    } catch {
+      // Fall through to full error card
+    }
     el.viewport.classList.add('plain-bg');
     el.viewport.innerHTML = `
       <div class="error-state">
@@ -1268,7 +1641,11 @@ function renderHtmlOrRtf(payload) {
     return;
   }
   el.viewport.classList.remove('plain-bg');
+  const noteBanner = payload.renderNote
+    ? `<div class="fallback-banner"><span>${escapeHtml(payload.renderNote)}</span></div>`
+    : '';
   el.viewport.innerHTML = `
+    ${noteBanner}
     <div class="paper-desk">
       <div class="paper-sheet markdown-body">${sanitizeHtml(raw)}</div>
     </div>
@@ -1296,13 +1673,36 @@ function renderSvg(payload) {
   el.viewport.appendChild(stage);
 }
 
-function renderImage(payload) {
+async function renderImage(payload, token) {
   hideTocSidebarIfNotFolder();
+  let src = payload._cachedBlobUrl || payload.dataUrl;
+  if (!src && payload.chunked) {
+    el.viewport.classList.add('plain-bg');
+    el.viewport.innerHTML = `
+      <div class="empty-state">
+        <div id="img-load-text">正在分片加载图片（${formatBytes(payload.size)}）... 0%</div>
+        <div class="progress-bar-track"><div id="img-load-fill" class="progress-bar-fill" style="width:0%"></div></div>
+      </div>
+    `;
+    const bytes = await loadChunkedBinary(payload, token, '图片', (done, total, loaded, all) => {
+      const pct = Math.min(100, Math.round((loaded / Math.max(1, all)) * 100));
+      const txt = document.getElementById('img-load-text');
+      const fill = document.getElementById('img-load-fill');
+      if (txt) txt.textContent = `正在分片加载图片（${done}/${total} 片）... ${pct}%`;
+      if (fill) fill.style.width = `${pct}%`;
+    });
+    if (!bytes || token !== state.loadToken) return;
+    revokeImageObjectUrl();
+    src = URL.createObjectURL(new Blob([bytes], { type: payload.mimeType || 'image/png' }));
+    state.imageObjectUrl = src;
+    payload._cachedBlobUrl = src;
+  }
+
   el.viewport.classList.remove('plain-bg');
   const stage = document.createElement('div');
   stage.className = `media-stage ${state.checkerboard ? 'checkerboard' : ''}`;
   const img = document.createElement('img');
-  img.src = payload.dataUrl;
+  img.src = src;
   img.alt = payload.name || 'Image';
   img.style.transform = `scale(${state.zoom})`;
   img.style.transformOrigin = 'center center';
@@ -1352,10 +1752,10 @@ el.btnReload.addEventListener('click', () => {
 function setZoom(next) {
   state.zoom = Math.max(0.5, Math.min(2.5, Math.round(next * 100) / 100));
   updateToolbarVisibility();
-  if (state.docType === 'docx') {
+  if (state.docType === 'docx' && !state.docxPdfMode) {
     const host = document.getElementById('docx-zoom-host');
     if (host) host.style.zoom = String(state.zoom);
-  } else if (state.docType === 'pdf') {
+  } else if (state.docType === 'pdf' || (state.docType === 'docx' && state.docxPdfMode)) {
     clearTimeout(state.pdfScaleTimer);
     state.pdfScaleTimer = setTimeout(() => {
       renderCurrentDocument(state.loadToken);
@@ -1368,7 +1768,7 @@ function setZoom(next) {
 el.btnZoomOut.addEventListener('click', () => setZoom(state.zoom - 0.15));
 el.btnZoomIn.addEventListener('click', () => setZoom(state.zoom + 0.15));
 el.btnZoomFit.addEventListener('click', () => {
-  if (state.docType === 'docx') {
+  if (state.docType === 'docx' && !state.docxPdfMode) {
     const vw = el.viewport.clientWidth || 720;
     const target = Math.max(0.5, Math.min(1.5, (vw - 48) / 810));
     setZoom(target);
@@ -1387,6 +1787,12 @@ el.btnToc.addEventListener('click', () => {
   }
   if (state.docType === 'pdf') {
     renderPdfSidebar(state.docPayload?.toc || [], []);
+  } else if (state.docType === 'docx') {
+    if (state.docxPdfMode && state.docxPdfPayload) {
+      renderPdfSidebar(state.docxPdfPayload.toc || [], []);
+    } else {
+      renderDocxSidebar();
+    }
   } else if (state.docType === 'markdown' || state.docType === 'pptx') {
     renderCurrentDocument(state.loadToken);
   }
@@ -1452,7 +1858,7 @@ el.btnAttach.addEventListener('click', async () => {
 });
 
 // Connect to Antigravity MCP App host
-const app = new App({ name: 'Document Preview', version: '1.2.0' }, {});
+const app = new App({ name: 'Document Preview', version: '1.3.0' }, {});
 
 function applyHostContext(ctx) {
   if (!ctx) return;

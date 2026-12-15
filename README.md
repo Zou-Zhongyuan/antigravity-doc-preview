@@ -6,14 +6,14 @@
 
   <p>
     <a href="https://zou-zhongyuan.github.io/antigravity-doc-preview/">🌐 在线演示与技术博客</a> ·
-    <a href="https://github.com/Zou-Zhongyuan/antigravity-doc-preview/releases/latest">📦 下载最新版本 (v1.2.0)</a> ·
+    <a href="https://github.com/Zou-Zhongyuan/antigravity-doc-preview/releases/latest">📦 下载最新版本 (v1.3.0)</a> ·
     <a href="docs/blog-post.md">📝 独立技术文章 (Markdown)</a>
   </p>
 
   <p>
     <img src="https://github.com/Zou-Zhongyuan/antigravity-doc-preview/actions/workflows/ci.yml/badge.svg" alt="CI Status" />
     <img src="https://img.shields.io/badge/MCP%20Apps-Node%2020%2B-2563eb" alt="MCP Apps" />
-    <img src="https://img.shields.io/badge/version-v1.2.0-16a34a" alt="Version v1.2.0" />
+    <img src="https://img.shields.io/badge/version-v1.3.0-16a34a" alt="Version v1.3.0" />
     <img src="https://img.shields.io/badge/license-MIT-slate" alt="MIT License" />
   </p>
 </div>
@@ -28,25 +28,29 @@
 
 **`antigravity-doc-preview`** 通过 **MCP Apps (`@modelcontextprotocol/ext-apps`)** 在 Antigravity 右侧栏（`aux_pane`）和左侧栏（`global`）直接挂载交互式预览器：所有文档在本地打包、CSP-safe 单文件内联 UI 中直接渲染，同时具备 **同名格式自动发现 + 一键切换栏 + 同目录侧边抽屉**。
 
-| 对比维度 | Antigravity 内置文件标签页 | macOS Quick Look | `antigravity-doc-preview` (`v1.2.0`) |
+| 对比维度 | Antigravity 内置文件标签页 | macOS Quick Look | `antigravity-doc-preview` (`v1.3.0`) |
 | --- | --- | --- | --- |
-| Word (`.docx`) 排版渲染 | 不支持（提示无法预览） | 只读弹窗，遮挡工作区 | 侧边栏原生分页渲染、页眉页脚、表格与缩放 |
+| Word (`.docx` / `.doc`) 排版渲染 | 不支持（提示无法预览） | 只读弹窗，遮挡工作区 | 侧边栏分片分页渲染（最高 32 MB）、大纲搜索与自动兜底 |
 | PDF / PPTX / Excel | 无内置 PDF/PPTX 交互 | 无法在对话流中联动切换 | PDF 目录检索、PPTX 备注、Excel 多表筛选分页 |
 | 同名多格式联动 | 需手动再找文件 | 需分别打开 | **自动发现同目录同名格式并一键切换** |
 | 对话协同 | 无上下文回传 | 无上下文回传 | AI 生成即自动推送侧边栏，支持回传当前文档路径 |
 
 ---
 
-## v1.2.0 核心亮点与支持格式
+## v1.3.0 核心亮点与支持格式
 
-- **同名格式自动发现与一键切换栏**：哪怕只传入 `report.pdf`（或 `report.docx`），服务端自动扫描同目录同主文件名文件（`.docx` / `.pdf` / `.pptx` / `.xlsx` / `.md` / `.html` 等），自动写入顶部标签栏（最多 **16** 个标签）并在顶部显示 **`切换到 Word (.docx)`** / **`切换到 PDF (.pdf)`** 快捷胶囊按钮。
+- **512 KiB 分片流式加载（突破 4 MiB 单包上限）**：超过 1.5 MB 的 `.docx`（上限提升至 **32 MB**）与图片（上限 **16 MB**）自动通过 `app_load_binary_chunk` 分片拉取并展示进度条，彻底解决大体积带图 Word 文档触发 MCP 响应体上限而加载失败的问题；≤ 1.5 MB 小文件继续保持单次极速直出。
+- **Word 大纲目录与页内搜索**：自动提取 `.docx` 标题层级生成侧边目录，支持正文关键词搜索、高亮定位与上下条跳转。
+- **旧版 `.doc` 支持与渲染异常自动兜底**：新增旧版 Word 97–2003 (`.doc`) 预览；当客户端 `docx-preview` 遇到特殊文档渲染失败时，自动降级至 macOS `textutil` HTML 兼容视图，避免白屏报错。
+- **可选 LibreOffice 高保真 PDF 排版模式**：检测到本机已安装 LibreOffice (`soffice`) 时自动展示「高保真排版 (PDF)」切换按钮，后台无头转 PDF 并按文件哈希本地缓存。
+- **同名格式自动发现与一键切换栏（v1.2.0+）**：哪怕只传入 `report.pdf`（或 `report.docx`），服务端自动扫描同目录同主文件名文件（`.docx` / `.doc` / `.pdf` / `.pptx` / `.xlsx` / `.md` / `.html` 等），自动写入顶部标签栏（最多 **16** 个标签）并在顶部显示 **`切换到 Word (.docx)`** / **`切换到 PDF (.pdf)`** 快捷胶囊按钮。
 - **`同目录 (N)` 侧边抽屉**：预览任意文件时点击工具栏 `同目录 (N)`，即可在侧边展开当前目录的全部可预览文件（支持关键词实时筛选、自动过滤 `~$` Office 锁文件），点哪份看哪份。
 - **单文件 CSP-safe 内联前端**：`esbuild` 将 `docx-preview`、`jszip`、`marked`、`highlight.js` 与样式打包为零外链的单个 `dist/app.html`，彻底离线可用。
 - **防漏传常驻规则 (`rules/AGENTS.md`)**：明确约束 AI 在导出成对文件（如 `.docx` + `.pdf`）时禁止省略 Office 源文件，必须单次批量注册进 `paths`。
 
 | 格式 | 渲染引擎 | 交互特性 |
 | --- | --- | --- |
-| `.docx` | `docx-preview` + `jszip` | 分页纸张排版、页眉页脚、表格、嵌入图片、缩放与适配宽度 |
+| `.docx` / `.doc` | `docx-preview` + `jszip`（+ `textutil` 兜底 / 可选 LibreOffice PDF） | 最高 32 MB 分片加载、分页排版、页眉页脚、大纲目录、页内搜索与缩放 |
 | `.pdf` | Python `pymupdf`（按需） | 懒加载页面渲染、缩略目录 TOC、全文关键词搜索跳转 |
 | `.xlsx`, `.xls`, `.csv`, `.tsv` | SheetJS (`xlsx`) | 多工作表标签、表头吸顶、行筛选、分页加载 |
 | `.pptx` | `python-pptx` + `Pillow`（按需） | 16:9 幻灯片卡片、列表、表格、图片、演讲者备注 |
@@ -59,7 +63,7 @@
 
 ### 方式一：直接下载 Release 安装包（推荐）
 
-1. 前往 [Releases 页面](https://github.com/Zou-Zhongyuan/antigravity-doc-preview/releases/latest) 下载 `antigravity-doc-preview-v1.2.0.zip` 并解压。
+1. 前往 [Releases 页面](https://github.com/Zou-Zhongyuan/antigravity-doc-preview/releases/latest) 下载 `antigravity-doc-preview-v1.3.0.zip` 并解压。
 2. 在解压目录运行安装脚本（会自动安装到 `~/.gemini/config/plugins/doc-preview` 并安装生产依赖）：
    ```bash
    sh ./install.sh
