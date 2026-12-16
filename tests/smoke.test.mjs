@@ -1,3 +1,4 @@
+import * as XLSX from 'xlsx';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -219,6 +220,51 @@ try {
   const expectedHash = crypto.createHash('sha256').update(largeBuf).digest('hex');
   const actualHash = crypto.createHash('sha256').update(reassembled).digest('hex');
   assert.equal(actualHash, expectedHash, 'reassembled chunked docx SHA-256 must match source');
+
+  const bookPath = path.join(docsDir, 'table.xlsx');
+  const book = XLSX.utils.book_new();
+  const table = XLSX.utils.aoa_to_sheet([]);
+  XLSX.utils.sheet_add_aoa(table, [['姓名', 'Score'], ['A', 0], ['B', 92]], { origin: 'C4' });
+  XLSX.utils.sheet_add_aoa(table, [['最后一列'], ['✓']], { origin: 'BO4' });
+  table['!ref'] = 'C4:BO6';
+  XLSX.utils.book_append_sheet(book, table, '成绩');
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([]), 'Empty');
+  fs.writeFileSync(bookPath, XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }));
+
+  let id = 11;
+  async function loadSheet(args = {}) {
+    send({
+      jsonrpc: '2.0', id: id++, method: 'tools/call',
+      params: { name: 'app_load_document', arguments: { path: bookPath, ...args } },
+    });
+    const { result } = await nextMessage();
+    assert.ok(result?.structuredContent, JSON.stringify(result));
+    return result.structuredContent;
+  }
+  const first = await loadSheet({ rowLimit: 2 });
+  assert.deepEqual(first.sheetNames, ['成绩', 'Empty']);
+  assert.deepEqual([first.firstRow, first.firstCol, first.totalRows, first.totalCols], [3, 2, 3, 65]);
+  assert.equal(first.rows.length, 2);
+  assert.equal(first.rows[0].length, 64);
+  assert.equal(first.rows[1][1], '0');
+  const last = await loadSheet({ rowOffset: 2 });
+  assert.deepEqual(last.headers, first.rows[0]);
+  assert.deepEqual(last.rows[0].slice(0, 2), ['B', '92']);
+  const wide = await loadSheet({ colOffset: 64 });
+  assert.deepEqual(wide.rows, [['最后一列'], ['✓'], ['']]);
+  const empty = await loadSheet({ sheet: 'Empty' });
+  assert.deepEqual(empty.rows, []);
+  assert.equal(empty.totalCols, 0);
+  const csvPath = path.join(docsDir, 'table.csv');
+  fs.writeFileSync(csvPath, '\uFEFFlabel,value\n"a,b",7\n');
+  const csv = await loadSheet({ path: csvPath });
+  assert.deepEqual(csv.rows, [['label', 'value'], ['a,b', '7']]);
+  for (const [ext, separator] of [['csv', ','], ['tsv', '\t']]) {
+    const filename = path.join(docsDir, '中文.' + ext);
+    fs.writeFileSync(filename, ['名称', '数量'].join(separator) + '\n' + ['图书', 2].join(separator));
+    const data = await loadSheet({ path: filename });
+    assert.deepEqual(data.rows, [['名称', '数量'], ['图书', '2']]);
+  }
 
   console.log('All doc-preview MCP smoke tests passed!');
 } finally {

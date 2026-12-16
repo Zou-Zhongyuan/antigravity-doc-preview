@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -530,6 +531,7 @@ registerAppTool(
       path: z.string().describe('Document path to load'),
       sheet: z.string().optional().describe('Worksheet name for spreadsheets'),
       rowOffset: z.number().int().min(0).optional().describe('Row offset for spreadsheet pagination'),
+      colOffset: z.number().int().min(0).optional().describe('Column offset for wide worksheets'),
       rowLimit: z.number().int().min(1).max(500).optional().describe('Row limit for spreadsheet pagination'),
     },
     _meta: {
@@ -539,7 +541,7 @@ registerAppTool(
       },
     },
   },
-  async ({ path: inputPath, sheet, rowOffset = 0, rowLimit = 200 }) => {
+  async ({ path: inputPath, sheet, rowOffset = 0, colOffset = 0, rowLimit = 200 }) => {
     try {
       const { resolved, stat } = validateFilePath(inputPath);
       const ext = path.extname(resolved).toLowerCase();
@@ -638,21 +640,36 @@ registerAppTool(
 
       if (docType === 'spreadsheet') {
         const buf = fs.readFileSync(resolved);
-        const workbook = XLSX.read(buf, { type: 'buffer', cellDates: true });
+        // SheetJS interprets a byte buffer without a BOM as a legacy encoding.
+        const utf8 = (ext === '.csv' || ext === '.tsv') && isUtf8(buf);
+        const workbook = utf8
+          ? XLSX.read(new TextDecoder().decode(buf), { type: 'string', cellDates: true })
+          : XLSX.read(buf, { type: 'buffer', cellDates: true });
         const sheetNames = workbook.SheetNames || [];
         const activeSheet =
           sheet && sheetNames.includes(sheet) ? sheet : sheetNames[0] || '';
         const ws = activeSheet ? workbook.Sheets[activeSheet] : null;
-        const allRows = ws
-          ? XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false })
-          : [];
-        const totalRows = allRows.length;
-        const totalCols = allRows.reduce(
-          (max, r) => (Array.isArray(r) && r.length > max ? r.length : max),
-          0,
-        );
+        // Convert only the visible rectangle. Sparse sheets can span millions
+        // of rows even if the workbook contains just a few populated cells.
+        const range = ws?.['!ref'] ? XLSX.utils.decode_range(ws['!ref']) : null;
+        const totalRows = range ? range.e.r - range.s.r + 1 : 0;
+        const totalCols = range ? range.e.c - range.s.c + 1 : 0;
+        const colLimit = 64;
         const safeOffset = Math.min(rowOffset, Math.max(0, totalRows - 1));
-        const sliced = allRows.slice(safeOffset, safeOffset + rowLimit);
+        const safeCol = Math.min(colOffset, Math.max(0, totalCols - 1));
+        const page = (offset, count) => {
+          if (!range) return [];
+          const r = range.s.r + offset;
+          const c = range.s.c + safeCol;
+          return XLSX.utils.sheet_to_json(ws, {
+            header: 1, defval: '', raw: false, blankrows: true,
+            range: {
+              s: { r, c },
+              e: { r: Math.min(range.e.r, r + count - 1), c: Math.min(range.e.c, c + colLimit - 1) },
+            },
+          });
+        };
+        const rows = page(safeOffset, rowLimit);
         return jsonResult(
           {
             ...baseMeta,
@@ -662,7 +679,12 @@ registerAppTool(
             totalCols,
             rowOffset: safeOffset,
             rowLimit,
-            rows: sliced,
+            colOffset: safeCol,
+            colLimit,
+            firstRow: range?.s.r ?? 0,
+            firstCol: range?.s.c ?? 0,
+            headers: (safeOffset ? page(0, 1)[0] : rows[0]) ?? [],
+            rows,
           },
           summary,
         );

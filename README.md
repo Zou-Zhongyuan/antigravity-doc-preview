@@ -37,6 +37,10 @@
 
 ---
 
+## 开发版更新
+
+CSV 和 TSV 可直接读取无 BOM 的 UTF-8 中文。宽表可按列翻页，行号和列标沿用工作表中的实际坐标。仅当前页的单元格参与筛选。服务端仍需解析工作簿，但仅把当前页和表头转为二维数组。表格引擎改用 [SheetJS 官方分发包](https://docs.sheetjs.com/docs/getting-started/installation/nodejs/)，首次安装需要能访问 cdn.sheetjs.com。
+
 ## v1.3.0 核心亮点与支持格式
 
 - **512 KiB 分片流式加载（突破 4 MiB 单包上限）**：超过 1.5 MB 的 `.docx`（上限提升至 **32 MB**）与图片（上限 **16 MB**）自动通过 `app_load_binary_chunk` 分片拉取并展示进度条，彻底解决大体积带图 Word 文档触发 MCP 响应体上限而加载失败的问题；≤ 1.5 MB 小文件继续保持单次极速直出。
@@ -52,7 +56,7 @@
 | --- | --- | --- |
 | `.docx` / `.doc` | `docx-preview` + `jszip`（+ `textutil` 兜底 / 可选 LibreOffice PDF） | 最高 32 MB 分片加载、分页排版、页眉页脚、大纲目录、页内搜索与缩放 |
 | `.pdf` | Python `pymupdf`（按需） | 懒加载页面渲染、缩略目录 TOC、全文关键词搜索跳转 |
-| `.xlsx`, `.xls`, `.csv`, `.tsv` | SheetJS (`xlsx`) | 多工作表标签、表头吸顶、行筛选、分页加载 |
+| `.xlsx`, `.xls`, `.csv`, `.tsv` | SheetJS (`xlsx`) | 多工作表、跨页保留表头与筛选词、每页 200 行 × 64 列 |
 | `.pptx` | `python-pptx` + `Pillow`（按需） | 16:9 幻灯片卡片、列表、表格、图片、演讲者备注 |
 | `.md`, `.html`, `.rtf` | `marked` / macOS `textutil` | 纸张阅读视图、代码语法高亮、大纲目录、源码切换 |
 | `.svg`, 图片, 代码/JSON | 原生渲染 + `highlight.js` | 透明棋盘格切换、JSON 一键格式化、大文件截断保护 |
