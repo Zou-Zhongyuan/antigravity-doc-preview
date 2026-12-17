@@ -667,7 +667,7 @@ async function openDocument(docPath, opts = {}) {
   state.currentPage = opts.page || 1;
   state.currentSlide = opts.page || 1;
   state.sheetOffset = 0;
-  state.sheetFilter = '';
+  state.sheetFilter = opts.sheetFilter ?? '';
 
   if (state.sidebarMode !== 'folder') {
     el.sidebar.classList.add('hidden');
@@ -686,6 +686,7 @@ async function openDocument(docPath, opts = {}) {
       path: docPath,
       sheet: opts.sheet || undefined,
       rowOffset: opts.rowOffset ?? 0,
+      colOffset: opts.colOffset ?? 0,
       rowLimit: 200,
     });
     if (token !== state.loadToken) return;
@@ -1345,6 +1346,10 @@ function renderSpreadsheet(payload) {
   const totalRows = payload.totalRows || 0;
   const rowOffset = payload.rowOffset || 0;
   const rowLimit = payload.rowLimit || 200;
+  const { colOffset = 0, colLimit = 64, firstRow = 0, firstCol = 0 } = payload;
+  const turnPage = (row, col) => openDocument(payload.path, {
+    sheet: payload.activeSheet, rowOffset: row, colOffset: col, sheetFilter: state.sheetFilter,
+  });
 
   el.docMeta.textContent = `表格 · ${payload.activeSheet || 'Sheet1'} · 共 ${totalRows} 行 × ${payload.totalCols} 列 · ${formatBytes(payload.size)}`;
 
@@ -1370,6 +1375,20 @@ function renderSpreadsheet(payload) {
     <button id="sheet-next" class="btn btn-sm" ${rowOffset + rows.length >= totalRows ? 'disabled' : ''}>下一页</button>
   `;
 
+  if (payload.totalCols > colLimit) {
+    const columns = document.createElement('div');
+    columns.className = 'subbar-group';
+    for (const [label, delta] of [['前一组列', -colLimit], ['后一组列', colLimit]]) {
+      const button = document.createElement('button');
+      button.className = 'btn btn-sm';
+      button.textContent = label;
+      button.disabled = delta < 0 ? colOffset === 0 : colOffset + colLimit >= payload.totalCols;
+      button.onclick = () => turnPage(rowOffset, Math.max(0, colOffset + delta));
+      columns.appendChild(button);
+    }
+    rightGroup.prepend(columns);
+  }
+
   el.subbar.appendChild(tabGroup);
   el.subbar.appendChild(rightGroup);
 
@@ -1384,7 +1403,7 @@ function renderSpreadsheet(payload) {
       return;
     }
 
-    const colCount = Math.max(payload.totalCols || 0, ...rows.map((r) => r.length));
+    const colCount = Math.max(...rows.map((r) => r.length));
     const colLabel = (idx) => {
       let s = '';
       let n = idx;
@@ -1404,12 +1423,12 @@ function renderSpreadsheet(payload) {
     corner.textContent = '#';
     headTr.appendChild(corner);
 
-    const firstRow = rowOffset === 0 ? rows[0] : null;
+    const headers = payload.headers ?? rows[0];
     for (let c = 0; c < colCount; c++) {
       const th = document.createElement('th');
-      const headerVal = firstRow && firstRow[c] !== undefined && String(firstRow[c]).trim() !== ''
-        ? `${colLabel(c)}: ${firstRow[c]}`
-        : colLabel(c);
+      const headerVal = headers[c] !== undefined && String(headers[c]).trim() !== ''
+        ? `${colLabel(firstCol + colOffset + c)}: ${headers[c]}`
+        : colLabel(firstCol + colOffset + c);
       th.textContent = headerVal;
       th.title = headerVal;
       headTr.appendChild(th);
@@ -1427,7 +1446,7 @@ function renderSpreadsheet(payload) {
       const tr = document.createElement('tr');
       const idxTd = document.createElement('td');
       idxTd.className = 'sheet-row-idx';
-      idxTd.textContent = String(rowOffset + i + 1);
+      idxTd.textContent = String(firstRow + rowOffset + i + 1);
       tr.appendChild(idxTd);
       for (let c = 0; c < colCount; c++) {
         const td = document.createElement('td');
@@ -1452,16 +1471,10 @@ function renderSpreadsheet(payload) {
     drawTable(state.sheetFilter);
   });
   document.getElementById('sheet-prev')?.addEventListener('click', () => {
-    openDocument(payload.path, {
-      sheet: payload.activeSheet,
-      rowOffset: Math.max(0, rowOffset - rowLimit),
-    });
+    turnPage(Math.max(0, rowOffset - rowLimit), colOffset);
   });
   document.getElementById('sheet-next')?.addEventListener('click', () => {
-    openDocument(payload.path, {
-      sheet: payload.activeSheet,
-      rowOffset: rowOffset + rowLimit,
-    });
+    turnPage(rowOffset + rowLimit, colOffset);
   });
 }
 
