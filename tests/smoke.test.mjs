@@ -106,7 +106,7 @@ try {
     },
   });
   const initRes = await nextMessage();
-  assert.equal(initRes.result?.serverInfo?.version, '1.3.0');
+  assert.equal(initRes.result?.serverInfo?.version, '1.4.0');
 
   send({ jsonrpc: '2.0', method: 'notifications/initialized', params: {} });
 

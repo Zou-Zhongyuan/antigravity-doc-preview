@@ -17,7 +17,7 @@ mkdir -p "${STAGE_DIR}/dist" "${STAGE_DIR}/scripts"
 cp plugin.json mcp_config.json package.json package-lock.json install.sh README.md LICENSE "${STAGE_DIR}/"
 cp dist/app.html dist/server.mjs "${STAGE_DIR}/dist/"
 cp scripts/doc_helper.py scripts/build.mjs "${STAGE_DIR}/scripts/"
-cp -R assets rules skills src "${STAGE_DIR}/"
+cp -R assets rules skills src tests "${STAGE_DIR}/"
 chmod +x "${STAGE_DIR}/install.sh"
 
 cd "${STAGE_PARENT}"

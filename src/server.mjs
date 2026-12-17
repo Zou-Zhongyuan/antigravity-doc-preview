@@ -323,7 +323,7 @@ function errorResult(message) {
 
 const server = new McpServer({
   name: 'doc-preview',
-  version: '1.3.0',
+  version: '1.4.0',
 });
 
 function getRecentTabs(limit = MAX_TABS) {
