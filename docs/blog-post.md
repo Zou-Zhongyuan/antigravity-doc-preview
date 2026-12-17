@@ -2,7 +2,7 @@
 
 > 项目仓库：[github.com/Zou-Zhongyuan/antigravity-doc-preview](https://github.com/Zou-Zhongyuan/antigravity-doc-preview)  
 > 在线演示：[zou-zhongyuan.github.io/antigravity-doc-preview](https://zou-zhongyuan.github.io/antigravity-doc-preview/)  
-> 最新版本下载：[Releases v1.2.0](https://github.com/Zou-Zhongyuan/antigravity-doc-preview/releases/latest)
+> [下载 v1.4.0](https://github.com/Zou-Zhongyuan/antigravity-doc-preview/releases/download/v1.4.0/antigravity-doc-preview-v1.4.0.zip) · [版本说明](https://github.com/Zou-Zhongyuan/antigravity-doc-preview/releases/tag/v1.4.0)
 
 ---
 
@@ -44,12 +44,11 @@ MCP App 宿主 WebView 对外部脚本和样式限制很严格。我用 `esbuild
 
 ## 三、本地安装与配套工具
 
-如果你也使用 Antigravity，可以直接通过 Release 压缩包安装：
+解压 [v1.4.0 压缩包](https://github.com/Zou-Zhongyuan/antigravity-doc-preview/releases/download/v1.4.0/antigravity-doc-preview-v1.4.0.zip) 后，在终端中运行以下命令。
 
 ```bash
-git clone https://github.com/Zou-Zhongyuan/antigravity-doc-preview.git
 cd antigravity-doc-preview
-sh ./install.sh
+bash ./install.sh
 ```
 
 如果需要一键生成高质量 `.docx` 文档的配套工具，还可以配合我整理的另一个工具集仓库：[Zou-Zhongyuan/antigravity-toolkit](https://github.com/Zou-Zhongyuan/antigravity-toolkit)。
