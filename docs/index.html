@@ -30,7 +30,7 @@
       <div class="container hero-inner">
         <img class="hero-logo" src="assets/logo.svg" alt="antigravity-doc-preview" width="84" height="84" />
         <div class="badge-row">
-          <span class="badge">v1.2.0</span>
+          <span class="badge">下载版 v1.3.0</span>
           <span class="badge">MCP Apps</span>
           <span class="badge">CSP-Safe 单文件 UI</span>
           <span class="badge">MIT License</span>
@@ -40,7 +40,7 @@
           彻底告别 <em>“Preview is not available for this file type”</em>。生成成对文档时自动发现同目录同名格式，支持一键切换 <code>.docx ↔ .pdf ↔ .md</code> 与同目录抽屉浏览。
         </p>
         <div class="cta-row">
-          <a class="btn btn-primary" href="https://github.com/Zou-Zhongyuan/antigravity-doc-preview/releases/latest" target="_blank" rel="noopener">下载 Release (v1.2.0)</a>
+          <a class="btn btn-primary" href="https://github.com/Zou-Zhongyuan/antigravity-doc-preview/releases/latest" target="_blank" rel="noopener">下载 v1.3.0</a>
           <a class="btn" href="https://github.com/Zou-Zhongyuan/antigravity-doc-preview" target="_blank" rel="noopener">查看源码仓库</a>
           <a class="btn" href="#blog">阅读工程实践文章</a>
         </div>
@@ -50,7 +50,7 @@
     <section id="demo" class="section">
       <div class="container">
         <div class="section-head">
-          <h2>交互式侧边栏模拟器（v1.2.0 实景体验）</h2>
+          <h2>交互式侧边栏模拟器</h2>
           <p>模拟当 AI 仅传入一个 <code>.pdf</code> 路径时，插件如何自动检出同目录的 <code>.docx</code> / <code>.md</code>、生成顶部 16 标签栏与一键切换胶囊，并提供同目录筛选抽屉。</p>
         </div>
 
@@ -127,6 +127,10 @@
             <li><strong>防状态覆盖的 <code>同目录</code> 侧边抽屉</strong>：在 <code>src/app/main.js</code> 中将侧边栏抽象为互斥的 <code>sidebarMode</code>（<code>none</code> / <code>toc</code> / <code>folder</code>），确保各格式渲染器在切换文档时不会误关用户正在使用的同目录列表。</li>
             <li><strong>可验证的 Stdio JSON-RPC 冒烟测试</strong>：新增 <code>tests/smoke.test.mjs</code>，在零 GUI 环境下直接通过标准输入输出向 <code>dist/server.mjs</code> 发送 MCP 握手与工具调用请求，保障每次打包与 CI 构建都真实可用。</li>
           </ol>
+
+          <h3 id="sheet-paging">4. 从大文档加载到宽表分页</h3>
+          <p>v1.3.0 支持分块加载最高 32 MiB 的 Word 文档，并提供大纲和正文搜索。</p>
+          <p>最新源码版还可以按行和列翻页。默认每页最多显示 200 行、64 列，翻页时保留表头、原表坐标和筛选词。筛选范围限于当前页，UTF-8 中文 CSV 和 TSV 不需要额外添加 BOM。要试用这些表格功能，请按下方步骤从源码安装。</p>
         </article>
       </div>
     </section>
