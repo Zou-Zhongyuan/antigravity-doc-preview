@@ -6,14 +6,14 @@
 
   <p>
     <a href="https://zou-zhongyuan.github.io/antigravity-doc-preview/">🌐 在线演示与技术博客</a> ·
-    <a href="https://github.com/Zou-Zhongyuan/antigravity-doc-preview/releases/latest">📦 下载最新版本 (v1.3.0)</a> ·
+    <a href="https://github.com/Zou-Zhongyuan/antigravity-doc-preview/releases/latest">📦 下载最新版本 (v1.4.0)</a> ·
     <a href="docs/blog-post.md">📝 独立技术文章 (Markdown)</a>
   </p>
 
   <p>
     <img src="https://github.com/Zou-Zhongyuan/antigravity-doc-preview/actions/workflows/ci.yml/badge.svg" alt="CI Status" />
     <img src="https://img.shields.io/badge/MCP%20Apps-Node%2020%2B-2563eb" alt="MCP Apps" />
-    <img src="https://img.shields.io/badge/version-v1.3.0-16a34a" alt="Version v1.3.0" />
+    <img src="https://img.shields.io/badge/version-v1.4.0-16a34a" alt="Version v1.4.0" />
     <img src="https://img.shields.io/badge/license-MIT-slate" alt="MIT License" />
   </p>
 </div>
@@ -28,7 +28,7 @@
 
 **`antigravity-doc-preview`** 通过 **MCP Apps (`@modelcontextprotocol/ext-apps`)** 在 Antigravity 右侧栏（`aux_pane`）和左侧栏（`global`）直接挂载交互式预览器：所有文档在本地打包、CSP-safe 单文件内联 UI 中直接渲染，同时具备 **同名格式自动发现 + 一键切换栏 + 同目录侧边抽屉**。
 
-| 对比维度 | Antigravity 内置文件标签页 | macOS Quick Look | `antigravity-doc-preview` (`v1.3.0`) |
+| 对比维度 | Antigravity 内置文件标签页 | macOS Quick Look | `antigravity-doc-preview` (`v1.4.0`) |
 | --- | --- | --- | --- |
 | Word (`.docx` / `.doc`) 排版渲染 | 不支持（提示无法预览） | 只读弹窗，遮挡工作区 | 侧边栏分片分页渲染（最高 32 MB）、大纲搜索与自动兜底 |
 | PDF / PPTX / Excel | 无内置 PDF/PPTX 交互 | 无法在对话流中联动切换 | PDF 目录检索、PPTX 备注、Excel 多表筛选分页 |
@@ -37,11 +37,11 @@
 
 ---
 
-## 开发版更新
+## v1.4.0 更新
 
 CSV 和 TSV 可直接读取无 BOM 的 UTF-8 中文。宽表可按列翻页，行号和列标沿用工作表中的实际坐标。仅当前页的单元格参与筛选。服务端仍需解析工作簿，但仅把当前页和表头转为二维数组。表格引擎改用 [SheetJS 官方分发包](https://docs.sheetjs.com/docs/getting-started/installation/nodejs/)，首次安装需要能访问 cdn.sheetjs.com。
 
-## v1.3.0 核心亮点与支持格式
+## 核心亮点与支持格式
 
 - **512 KiB 分片流式加载（突破 4 MiB 单包上限）**：超过 1.5 MB 的 `.docx`（上限提升至 **32 MB**）与图片（上限 **16 MB**）自动通过 `app_load_binary_chunk` 分片拉取并展示进度条，彻底解决大体积带图 Word 文档触发 MCP 响应体上限而加载失败的问题；≤ 1.5 MB 小文件继续保持单次极速直出。
 - **Word 大纲目录与页内搜索**：自动提取 `.docx` 标题层级生成侧边目录，支持正文关键词搜索、高亮定位与上下条跳转。
@@ -67,10 +67,10 @@ CSV 和 TSV 可直接读取无 BOM 的 UTF-8 中文。宽表可按列翻页，�
 
 ### 方式一：直接下载 Release 安装包（推荐）
 
-1. 前往 [Releases 页面](https://github.com/Zou-Zhongyuan/antigravity-doc-preview/releases/latest) 下载 `antigravity-doc-preview-v1.3.0.zip` 并解压。
+1. 前往 [Releases 页面](https://github.com/Zou-Zhongyuan/antigravity-doc-preview/releases/latest) 下载 `antigravity-doc-preview-v1.4.0.zip` 并解压。
 2. 在解压目录运行安装脚本（会自动安装到 `~/.gemini/config/plugins/doc-preview` 并安装生产依赖）：
    ```bash
-   sh ./install.sh
+   bash ./install.sh
    ```
 3. 在 Antigravity 的 **Customizations / Plugins** 中开启 `doc-preview`（如已开启，先关闭再打开即可重载后台）。
 4. （可选）如需预览 `.pdf` 与 `.pptx`：

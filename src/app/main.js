@@ -1871,7 +1871,7 @@ el.btnAttach.addEventListener('click', async () => {
 });
 
 // Connect to Antigravity MCP App host
-const app = new App({ name: 'Document Preview', version: '1.3.0' }, {});
+const app = new App({ name: 'Document Preview', version: '1.4.0' }, {});
 
 function applyHostContext(ctx) {
   if (!ctx) return;
