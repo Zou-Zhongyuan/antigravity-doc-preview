@@ -18,6 +18,17 @@
   </p>
 </div>
 
+<p align="center">
+  <a href="https://zou-zhongyuan.github.io/antigravity-doc-preview/film/">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="./docs/film/poster.jpg">
+      <img src="./docs/film/preview.webp" alt="Antigravity Doc Preview · 侧栏切换同名文件，打开目录核对表格。 点击观看有声版。" width="800">
+    </picture>
+  </a>
+  <br>
+  <a href="https://zou-zhongyuan.github.io/antigravity-doc-preview/film/"><strong>▶ 播放 Antigravity Doc Preview 宣传片 · 00:23</strong></a> &nbsp;·&nbsp; <a href="https://zou-zhongyuan.github.io/antigravity-doc-preview/film/antigravity-doc-preview.mp4">高清 MP4</a>
+</p>
+
 ---
 
 ## 为什么做这个插件？
